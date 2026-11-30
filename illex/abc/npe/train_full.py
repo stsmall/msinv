@@ -60,6 +60,33 @@ def c_weights(theta_train, draws, j, lo, hi, width=0.1):
     return ratio[b], pd.DataFrame({"lo": edges[:-1], "hi": edges[1:], "rows": h, "weight": ratio})
 
 
+def sample_inbox(post, xo, n, lo, hi, chunk=5000, max_raw=2_000_000):
+    """Equal-weight ensemble draws truncated to the prior box, by per-flow rejection on raw flow samples.
+
+    Replaces sbi's sampler, which stalls (and can hit an nflows spline assertion) when a flow puts most of its
+    mass outside the box at x_obs. A chunk that raises the assertion is skipped and counted. Returns the draws and
+    a per-flow table of the in-box fraction (the leakage diagnostic)."""
+    flows = getattr(post, "posteriors", [post])
+    per = int(np.ceil(n / len(flows)))
+    keep, rows = [], []
+    for i, p in enumerate(flows):
+        got, raw, bad = [], 0, 0
+        while sum(len(g) for g in got) < per and raw < max_raw:
+            try:
+                s = p.posterior_estimator.sample((chunk,), condition=xo).reshape(chunk, -1).detach().cpu().numpy()
+            except AssertionError:
+                bad += 1
+                raw += chunk
+                continue
+            raw += chunk
+            got.append(s[np.isfinite(s).all(1) & ((s >= lo) & (s <= hi)).all(1)])
+        g = np.concatenate(got) if got else np.empty((0, len(lo)))
+        rows.append({"flow": i, "raw": raw, "in_box": len(g), "frac_in_box": len(g) / max(raw, 1),
+                     "failed_chunks": bad})
+        keep.append(g[:per])
+    return np.concatenate(keep), pd.DataFrame(rows)
+
+
 def train(theta, x, prior, n_ens, device, seed, max_epochs=2**31 - 1):
     from sbi.inference import NPE
     from sbi.neural_nets import posterior_nn
@@ -233,7 +260,12 @@ def main():
     calibrate(post, prior, theta[te], x[te], names, out, n_post=1000, device=a.device)
 
     xo = torch.as_tensor(x_obs, dtype=torch.float32, device=a.device).unsqueeze(0)
-    draws = post.sample((a.n_post,), x=xo).cpu().numpy()
+    draws, leak = sample_inbox(post, xo, a.n_post, lo, hi)
+    leak.to_csv(out / "leakage.csv", index=False, float_format="%.4g")
+    print("in-box mass at x_obs per flow:\n" + leak.to_string(index=False), flush=True)
+    if len(draws) < 1000:
+        print(f"only {len(draws)} in-box draws: stopping before the summaries", flush=True)
+        return
     nat = natural(draws, names)
     nat.to_csv(out / "posterior_samples.csv", index=False, float_format="%.6g")
     from scipy.stats import spearmanr
@@ -262,7 +294,7 @@ def main():
     summ.to_csv(out / "summary.csv", index=False, float_format="%.4g")
     print(summ.to_string(index=False), flush=True)
     corner(draws_rw, ref, names, lo, hi, out)
-    json.dump({"npz": a.npz, "ref": a.ref, "c_reweight_ess": ess, "n_train": int(len(tr)), "n_test": int(len(te)), "n_ens": a.n_ens, "seed": a.seed,
+    json.dump({"npz": a.npz, "ref": a.ref, "c_reweight_ess": ess, "n_draws": int(len(draws)), "frac_in_box": leak["frac_in_box"].round(4).tolist(), "n_train": int(len(tr)), "n_test": int(len(te)), "n_ens": a.n_ens, "seed": a.seed,
                "flow": "nsf, 64 hidden, 5 transforms", "names": names}, open(out / "run.json", "w"), indent=1)
 
 

@@ -9,6 +9,8 @@
 #   REPO=/gpfs/projects/kernlab/ssmall/msinv_illex_full bash illex/abc/npe/submit_full.sh
 #   DRYRUN=1 ... bash illex/abc/npe/submit_full.sh       # preflight + print the sbatch commands only
 #   STAGE=rows ... bash illex/abc/npe/submit_full.sh     # rows only (bank already complete)
+#   EXTEND=1 STAGE=rows ROW_TASKS=N ... bash illex/abc/npe/submit_full.sh   # extension batch (extend_full.py,
+#       files Bx_full_*; see illex/abc/talapas/TALAPAS_EXTEND.md)
 #
 # REPO must be a checkout of branch illex/fulllength with msinv built from it into FULL_ENV
 # (ABC_ENV=$FULL_ENV REPO=... BRANCH=illex/fulllength bash illex/abc/talapas/install_env.sh). Use a separate env
@@ -68,7 +70,7 @@ BANK_CMD=(sbatch --parsable --array="0-$((BANK_TASKS - 1))%${MAX_CONCURRENT}" --
           --job-name=illex_full_bank --export="ALL,FULL_MODE=bank" "$SB")
 ROW_CMD=(sbatch --parsable --array="0-$((ROW_TASKS - 1))%${MAX_CONCURRENT}" --account="$ACCOUNT"
          --partition="$PARTITION" --cpus-per-task="$ROW_CPUS" --mem="$ROW_MEM" --time="$ROW_WALLTIME"
-         --job-name=illex_full_rows --export="ALL,FULL_MODE=rows" "$SB")
+         --job-name=illex_full_rows${EXTEND:+x} --export="ALL,FULL_MODE=rows,EXTEND=${EXTEND:-}" "$SB")
 echo "bank: $BANK_TASKS tasks x $BANK_PER_TASK controls; rows: $ROW_TASKS tasks x $K_PER_TASK rows, task ids $ROW_OFFSET-$((ROW_OFFSET + ROW_TASKS - 1))"
 echo "FULL_OUTROOT=$FULL_OUTROOT"
 echo "${BANK_CMD[*]}"
@@ -85,4 +87,5 @@ else
     RJ=$("${ROW_CMD[@]}")
 fi
 echo "rows job $RJ"
-echo "rows land in $FULL_OUTROOT/table/B_full_*.jsonl.gz; bring table/ and bank/ back to the box for collect + train."
+PRE=B; if [[ -n "${EXTEND:-}" ]]; then PRE=Bx; fi
+echo "rows land in $FULL_OUTROOT/table/${PRE}_full_*.jsonl.gz; bring table/ and bank/ back to the box for collect + train."

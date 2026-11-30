@@ -27,9 +27,11 @@ case "$FULL_MODE" in
         ;;
     rows)
         idx=$((idx + ${ROW_OFFSET:-0}))
-        if [[ -s "$FULL_OUTROOT/table/B_full_$idx.jsonl.gz" ]]; then echo "exists, skipping"; exit 0; fi
+        pre=B; ext=()
+        if [[ -n "${EXTEND:-}" ]]; then pre=Bx; ext=(--extend); fi
+        if [[ -s "$FULL_OUTROOT/table/${pre}_full_$idx.jsonl.gz" ]]; then echo "exists, skipping"; exit 0; fi
         python -m illex.abc.run_full --task-id "$idx" --n-accept "$K_PER_TASK" --bank "$FULL_OUTROOT/bank" \
-            --out "$FULL_OUTROOT/table" --workers "$SLURM_CPUS_PER_TASK" --save-ts-every "$SAVE_TS_EVERY"
+            --out "$FULL_OUTROOT/table" --workers "$SLURM_CPUS_PER_TASK" --save-ts-every "$SAVE_TS_EVERY" ${ext[@]+"${ext[@]}"}
         ;;
     *) echo "FATAL: FULL_MODE must be bank or rows" >&2; exit 2 ;;
 esac

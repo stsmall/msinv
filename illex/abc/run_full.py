@@ -7,6 +7,10 @@ the present frequency as in ``run_table``; each accepted path gets the long-flux
 its own row seed (``fulllen.simulate_full``). Seeding is deterministic from the task id (FULL_TAG), so a task can be
 rerun exactly.
 
+``--extend`` runs the extension batch (illex/abc/extend_full.py): draws from the extended prior box filtered to the
+region outside the old box, seeds from EXT_TAG, files Bx_full_{task}*. The counts file then also holds n_pre (draws
+before the outside-old-box filter), so collect_full.py can mix old and extension rows into one uniform table.
+
 Rows are appended to DIR/.B_full_{task}.jsonl.gz.partial as each finishes (a killed task keeps its finished rows)
 and the file is renamed to B_full_{task}.jsonl.gz when all K rows are done, next to B_full_{task}_counts.json
 (prior counts, git HEAD, msinv version and commit). ``--save-ts-every N`` keeps the mutated tree sequence of every
@@ -54,17 +58,17 @@ def _init(bank_dir):
 
 
 def _work(args):
-    path, seed, ts_file = args
+    path, seed, ts_file, long = args
     from illex.abc.fulllen import simulate_full
     t0 = time.time()
-    out = simulate_full(path, seed, _BANK, save_ts=ts_file)
+    out = simulate_full(path, seed, _BANK, save_ts=ts_file, long=long)
     import resource
     out["maxrss_gb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
     return path, seed, out, time.time() - t0
 
 
-def _row(path, task_id, seed, st, wall):
-    row = {"model": "B", "flux": 1, "cls": "soft", "task_id": int(task_id)}
+def _row(path, task_id, seed, st, wall, extend=False):
+    row = {"model": "B", "flux": 1, "cls": "soft", "task_id": int(task_id), "extend": int(extend)}
     row.update({k: path.params[k] for k in KEYS})
     row["hard"] = bool(row["hard"])
     row.update(p_max=float(np.max(path.freqs)), p_now=float(path.p_now), path_len=int(len(path.times)))
@@ -91,17 +95,26 @@ def _meta():
             "msprime_version": msprime.__version__, "python": sys.version.split()[0], "numpy": np.__version__}
 
 
-def run(task_id, n_accept, bank_dir, out, workers=1, max_drawn=3_000_000, save_ts_every=0):
+def run(task_id, n_accept, bank_dir, out, workers=1, max_drawn=3_000_000, save_ts_every=0, extend=False,
+        paths_only=False):
     out = FsPath(out)
     out.mkdir(parents=True, exist_ok=True)
-    ss = np.random.SeedSequence([FULL_TAG, int(task_id)])
+    if extend:
+        from illex.abc.extend_full import EXT_TAG, NEW, draw_ext
+    ss = np.random.SeedSequence([EXT_TAG if extend else FULL_TAG, int(task_id)])
     a, b, c = ss.spawn(3)
     prior_rng, path_rng = np.random.default_rng(a), np.random.default_rng(b)
     total = {"hard": Counts(), "soft": Counts()}
     accepted = []
+    longmap, n_pre = {}, 0
     t0 = time.time()
     while len(accepted) < n_accept and sum(x.drawn for x in total.values()) < max_drawn:
-        prm = draw_prior("B", True, prior_rng, BATCH, "soft")
+        if extend:
+            prm, lm = draw_ext(prior_rng, BATCH)
+            longmap.update(lm)
+        else:
+            prm = draw_prior("B", True, prior_rng, BATCH, "soft")
+        n_pre += BATCH
         paths, cnt = simulate_paths(prm, path_rng, condition_on_establishment=True)
         for k in total:
             for f, v in asdict(cnt[k]).items():
@@ -110,6 +123,13 @@ def run(task_id, n_accept, bank_dir, out, workers=1, max_drawn=3_000_000, save_t
     accepted = accepted[:n_accept]
     print(f"[task {task_id}] {len(accepted)} paths accepted of {sum(x.drawn for x in total.values())} drawn "
           f"in {time.time() - t0:.0f}s", flush=True)
+    if paths_only:   # cheap: print the task's accepted draws (seconds) without simulating; used to triage retries
+        for j, p in enumerate(accepted):
+            lg = longmap[float(p.params["t_inv"])] if extend else (float("nan"), float("nan"))
+            print(json.dumps({"task_id": int(task_id), "j": j, "log10_gamma": float(np.log10(p.params["gamma_eff"])),
+                              "log10_p0": float(np.log10(p.params["p0"])), "s": float(p.params["s"]),
+                              "c_long": lg[0], "l_long": lg[1]}), flush=True)
+        return 0
     jobs = []
     for j, p in enumerate(accepted):
         child = np.random.SeedSequence(entropy=c.entropy, spawn_key=c.spawn_key + (j,))
@@ -118,23 +138,25 @@ def run(task_id, n_accept, bank_dir, out, workers=1, max_drawn=3_000_000, save_t
         ts_file = None
         if save_ts_every and g % save_ts_every == 0:
             (out / "ts").mkdir(exist_ok=True)
-            ts_file = str(out / "ts" / f"B_full_{task_id}_{j}_seed{seed}.trees")
-        jobs.append((p, seed, ts_file))
-    stem = f"B_full_{task_id}"
+            ts_file = str(out / "ts" / f"{'Bx' if extend else 'B'}_full_{task_id}_{j}_seed{seed}.trees")
+        jobs.append((p, seed, ts_file, longmap[float(p.params["t_inv"])] if extend else None))
+    stem = f"{'Bx' if extend else 'B'}_full_{task_id}"
     part = out / f".{stem}.jsonl.gz.partial"
     n_done = 0
     import multiprocessing as mp
     with gzip.open(part, "wt") as fh, ProcessPoolExecutor(max(1, workers), initializer=_init, initargs=(bank_dir,),
                                                           mp_context=mp.get_context("spawn")) as ex:
         for p, seed, st, wall in ex.map(_work, jobs, chunksize=1):
-            fh.write(json.dumps(_row(p, task_id, seed, st, wall)) + "\n")
+            fh.write(json.dumps(_row(p, task_id, seed, st, wall, extend)) + "\n")
             fh.flush()
             n_done += 1
             print(f"[task {task_id}] row {n_done}/{len(jobs)} seed {seed} {wall:.0f}s "
                   f"{st['maxrss_gb']:.1f} GB", flush=True)
     meta = _meta()
     meta.update(task_id=int(task_id), n_accept_requested=int(n_accept), n_rows=n_done, workers=int(workers),
-                bank=str(bank_dir), elapsed_s=time.time() - t0)
+                bank=str(bank_dir), elapsed_s=time.time() - t0, extend=bool(extend), n_pre=int(n_pre))
+    if extend:
+        meta["box"] = {k: list(v) for k, v in NEW.items()}
     (out / f"{stem}_counts.json").write_text(json.dumps({"counts": {k: asdict(v) for k, v in total.items()},
                                                          "meta": meta}, indent=1))
     os.replace(part, out / f"{stem}.jsonl.gz")
@@ -150,8 +172,11 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--max-drawn", type=int, default=3_000_000)
     ap.add_argument("--save-ts-every", type=int, default=0)
+    ap.add_argument("--extend", action="store_true", help="extension batch over the extended prior box (extend_full.py)")
+    ap.add_argument("--paths-only", action="store_true",
+                    help="print the task's accepted draws (gamma, p0, s) and exit without simulating")
     a = ap.parse_args(argv)
-    n = run(a.task_id, a.n_accept, a.bank, a.out, a.workers, a.max_drawn, a.save_ts_every)
+    n = run(a.task_id, a.n_accept, a.bank, a.out, a.workers, a.max_drawn, a.save_ts_every, a.extend, a.paths_only)
     print(f"done task {a.task_id}: {n} rows")
 
 

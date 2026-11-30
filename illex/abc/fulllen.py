@@ -247,8 +247,12 @@ def _path_points(path):
     return t.tolist(), f.tolist()
 
 
-def simulate_full(path, seed: int, bank: list, ld_error=LD_ERROR, save_ts: str | None = None) -> dict:
+def simulate_full(path, seed: int, bank: list, ld_error=LD_ERROR, save_ts: str | None = None,
+                  long: tuple[float, float] | None = None) -> dict:
     """One full-length row: long-flux parameters, STAT_KEYS (bank-divided), p_obs, n_nan, and the extra material.
+
+    ``long`` = (c_long, l_long) overrides the draw from LONG_PRIOR (extension batch, extend_full.py); the draw is
+    still made so the rest of the extra stream (bank pick, thinning) is unchanged.
 
     ``bank`` is the list of control entries (``control_entry``). ``save_ts`` writes the mutated tree sequence there.
     """
@@ -258,6 +262,8 @@ def simulate_full(path, seed: int, bank: list, ld_error=LD_ERROR, save_ts: str |
     s_inv, _s_ctl, s_mi, _s_mc, s_pi, _s_pc, s_obs, s_ei, _s_ec = _seed_words(seed)
     xr = extra_rng(seed)
     c_long, l_long = draw_long(xr)
+    if long is not None:
+        c_long, l_long = float(long[0]), float(long[1])
     ctl_idx = int(xr.integers(len(bank)))
     sim, ts = inversion_ts(path, s_inv, c_long, l_long)
     i_nodes, s_nodes = S.sample_nodes_by_karyotype(sim, ts)

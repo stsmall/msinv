@@ -70,3 +70,35 @@ def draw_ext(rng, n: int):
     out = {k: (v[keep] if isinstance(v, np.ndarray) else v) for k, v in prm.items()}
     long = {float(t): (float(ci), float(li)) for t, ci, li in zip(out["t_inv"], c[keep], l[keep])}
     return out, long
+
+
+def _accept_batch(seed: int, n: int = 20000):
+    """One batch for accept_rates: n draws from the NEW box -> (drawn_O, acc_O, drawn_E, acc_E)."""
+    from illex.abc.trajectory import draw_prior, simulate_paths
+    rng = np.random.default_rng(np.random.SeedSequence([EXT_TAG, 999, int(seed)]))
+    prm = draw_prior("B", True, rng, n, "soft")
+    prm["p0"] = _logu(rng, *NEW["p0"], n)
+    prm["gamma_eff"] = _logu(rng, *NEW["gamma_eff"], n)
+    c, l = _logu(rng, *NEW["c_long"], n), _logu(rng, *NEW["l_long"], n)
+    old = in_old(prm["p0"], prm["gamma_eff"], c, l)
+    region = dict(zip(prm["t_inv"].tolist(), old.tolist()))
+    paths, _ = simulate_paths(prm, rng, condition_on_establishment=True)
+    a_old = sum(region[float(p.params["t_inv"])] for p in paths)
+    return int(old.sum()), int(a_old), int((~old).sum()), int(len(paths) - a_old)
+
+
+def accept_rates(n_batches: int = 100, workers: int = 16):
+    """Acceptance rate (present-frequency filter) of NEW-box draws inside (Z_O) and outside (Z_E) the old box.
+
+    collect_full.py --extend weights rows by region with w ∝ volume_share x Z / N_rows (prior / proposal)."""
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(workers) as ex:
+        r = np.array(list(ex.map(_accept_batch, range(n_batches))))
+    dO, aO, dE, aE = r.sum(0)
+    return dict(drawn_O=int(dO), acc_O=int(aO), Z_O=aO / dO, drawn_E=int(dE), acc_E=int(aE), Z_E=aE / dE,
+                se_ratio=float(np.sqrt(1 / aO + 1 / aE)))
+
+
+if __name__ == "__main__":
+    import json, sys
+    print(json.dumps(accept_rates(int(sys.argv[1]) if len(sys.argv) > 1 else 100), indent=1))

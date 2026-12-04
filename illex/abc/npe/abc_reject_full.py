@@ -47,8 +47,11 @@ def main():
     names, lo, hi = list(z["theta_names"]), z["lo"].astype(float), z["hi"].astype(float)
     med = np.median(x, 0); mad = 1.4826 * np.median(np.abs(x - med), 0); mad[mad == 0] = x.std(0)[mad == 0]
     xs, xo_s = (x - med) / mad, (xo - med) / mad
-    jg = names.index("log10_gamma"); w0 = gamma_w(theta[:, jg], lo[jg], hi[jg])
-    print(f"{len(theta)} rows, {len(names)} params, {x.shape[1]} stats; gamma weight range {w0.min():.2f}-{w0.max():.2f}")
+    if "w" in z.files:   # extended box: prior / proposal weight per region (collect_full --extend)
+        w0 = z["w"].astype(float)
+    else:
+        jg = names.index("log10_gamma"); w0 = gamma_w(theta[:, jg], lo[jg], hi[jg])
+    print(f"{len(theta)} rows, {len(names)} params, {x.shape[1]} stats; row weight range {w0.min():.2f}-{w0.max():.2f}")
     rows = []
     for tol in map(float, a.tols.split(",")):
         for adj in (False, True):
@@ -75,7 +78,8 @@ def main():
     cvdf = pd.DataFrame([dict(method=m, parameter=n, pred_error=(err[m][:, j] ** 2).mean() / pv[j], cov95=cover[m][:, j].mean())
                          for m in err for j, n in enumerate(names)])
     cvdf.to_csv(out / "cv.csv", index=False)
-    json.dump(dict(npz=a.npz, n_rows=len(theta), tols=a.tols, n_cv=a.n_cv, scale="MAD", gamma_reweight="0.1-dex bins"),
+    json.dump(dict(npz=a.npz, n_rows=len(theta), tols=a.tols, n_cv=a.n_cv, scale="MAD",
+                   weights="region (prior/proposal)" if "w" in z.files else "gamma 0.1-dex bins"),
               open(out / "run.json", "w"), indent=1)
     pd.set_option("display.width", 200)
     print(summ[summ.tol == 0.01].to_string(index=False, float_format=lambda v: f"{v:.4g}"))

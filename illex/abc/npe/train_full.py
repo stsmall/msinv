@@ -271,15 +271,28 @@ def main():
     from scipy.stats import spearmanr
     rho = spearmanr(draws).statistic
     pd.DataFrame(rho, index=names, columns=names).to_csv(out / "spearman.csv", float_format="%.3f")
-    jc = names.index("log10_gamma")
-    w, wtab = c_weights(theta[tr], draws, jc, lo[jc], hi[jc])
-    wtab.to_csv(out / "c_weights.csv", index=False, float_format="%.4g")
+    if "w" in z.files:   # extended box (collect_full --extend): proposal correction, prior / proposal per region
+        reg, zw = z["region"], z["w"]
+        w_old, w_ext = float(zw[reg == 0][0]), float(zw[reg == 1][0])
+        j = {n: names.index(n) for n in ("log10_p0", "log10_gamma", "log10_c_long", "log10_l_long")}
+        outside = ((draws[:, j["log10_p0"]] > -1) | (draws[:, j["log10_gamma"]] < -9)
+                   | (draws[:, j["log10_c_long"]] > -6) | (draws[:, j["log10_l_long"]] < 4))
+        w = np.where(outside, w_ext, w_old)
+        pd.DataFrame({"region": ["old box", "extension"], "weight": [w_old, w_ext],
+                      "draws": [int((~outside).sum()), int(outside.sum())]}).to_csv(out / "region_weights.csv",
+                                                                                     index=False)
+        print(f"proposal correction: {outside.mean():.3f} of draws in the extension region, weights old {w_old:.3f} "
+              f"extension {w_ext:.3f}", flush=True)
+    else:
+        jc = names.index("log10_gamma")
+        w, wtab = c_weights(theta[tr], draws, jc, lo[jc], hi[jc])
+        wtab.to_csv(out / "c_weights.csv", index=False, float_format="%.4g")
     pick = np.random.default_rng(a.seed + 7).choice(len(draws), size=len(draws), replace=True, p=w / w.sum())
     draws_rw = draws[pick]
     nat_rw = natural(draws_rw, names)
     nat_rw.to_csv(out / "posterior_samples_reweighted.csv", index=False, float_format="%.6g")
     ess = float(w.sum() ** 2 / (w ** 2).sum())
-    print(f"c reweighting: effective sample size {ess:.0f} of {len(w)}, max weight {w.max():.2f}", flush=True)
+    print(f"reweighting: effective sample size {ess:.0f} of {len(w)}, max weight {w.max():.2f}", flush=True)
     ref = ref_box(a.ref, names)
     ref_nat = natural(ref, names)
     rows = []

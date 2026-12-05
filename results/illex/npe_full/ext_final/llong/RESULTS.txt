@@ -1,0 +1,17 @@
+l_long identifiability and estimate (2026-12-05), final table (64,824 rows; 58,027 kept: 37,967 old truncated + 20,060 extension; ld_ext.npz in ext_v1 holds this same table)
+
+RF out-of-bag error for log10 l_long (MSE / variance; 1 = no information):
+  set                   all    c_long>1e-8  >1e-7  >1e-6.5
+  39 stats              0.856  0.648        0.455  0.334
+  39 + fine LD          0.850  0.629        0.430  0.313
+  39 + fine + long LD   0.845  0.635        0.434  0.311
+  LD only               0.878  0.700        0.523  0.413
+=> extra LD adds ~nothing; l_long is recoverable from the 39 stats when c_long is large.
+Derived targets (39 stats): log10 c_long 0.401, events/gen (c L/l) 0.535, c*l 0.529, l_long 0.856.
+
+Quantile regression forest at x_obs (region-weighted):
+  l_long median 5.0 kb, 95% [1.2 kb, 845 kb]   (prior new box: median 71 kb, [1.2 kb, 4.0 Mb])
+  l_long | c_long>1e-7 (84% of mass): median 4.6 kb, 95% [1.1 kb, 43 kb]
+  c_long median 4.4e-7, 95% [7.6e-10, 1.5e-6]
+  check, 272 held-out sims with c_long>1e-6.5: 95% coverage 0.96, mean width 2.49 decades (prior 3.70)
+Rejection ABC (1%) l_long: median 52 kb [1.4 kb, 3.6 Mb] (~prior); | c_long>1e-6.5: 66 kb [2.3 kb, 3.5 Mb]

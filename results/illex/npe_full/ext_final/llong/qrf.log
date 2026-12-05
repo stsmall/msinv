@@ -1,0 +1,4 @@
+x_obs l_long: 10^[3.07 3.7  5.93]  = ['1.17e+03', '5.01e+03', '8.45e+05']
+  check on 272 held-out sims with c_long>1e-6.5: 95% coverage 0.96, mean width 2.49 decades (prior 3.70)
+  x_obs l_long | c_long>1e-7: ['1.11e+03', '4.64e+03', '4.31e+04'] mass 0.84
+x_obs c_long: 10^[-9.12 -6.36 -5.82]  = ['7.63e-10', '4.36e-07', '1.5e-06']

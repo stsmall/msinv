@@ -1,0 +1,30 @@
+Full-length NPE table status, synced 2026-12-05 09:27 from Talapas
+OLD BOX (B_full_*)
+rows: 44764   task files: 22382   rows with log10(c) <= -6.5 (new prior): 37967
+gamma_eff balance (new prior, c truncated at 10^-6.5): fraction of rows with log10(c) <= -6.5 that lie in (-7, -6.5]
+  = 0.202 (prior: 0.200)
+retries outstanding: 0 at 200G, 0 at 7 days
+high-gamma tasks skipped (every draw has log10 c > -6.5; TALAPAS_EXTEND.md step 1): 175, ids in SKIPPED_HIGH_GAMMA.txt
+BALANCED: retries cleared and gamma_eff matches the prior; OK to train on this snapshot.
+Lost draws (OOM even at 200G / 200G-7d) are listed in failed_draws.csv in this directory.
+
+EXTENSION BATCH (Bx_full_*, extended box, TALAPAS_EXTEND.md step 2)
+task files: 10030   rows: 20060   jobs running 0, pending 0
+pilot: 40 tasks (ids 0-39, job 48968070) all completed; production: 10,000 tasks (ids 40-10039, job 49017177, 200G 24h, nice 100 so B_full retries go first; 2026-12-01 user: pending tasks to 64G + preempt, OOM tasks rerun at 200G at the end)
+  extension rows: wall h median 0.16  p90 0.34  max 19.13;  maxrss GB median 6  max 190
+  by log10(c_long/l_long^2): bin  n  median_wall_h  max_wall_h  max_rss_GB
+       -25   40     0.15     0.48     25
+       -24  341     0.14     0.76     28
+       -23  760     0.15     8.24    103
+       -22 1159     0.15     1.28     75
+       -21 1525     0.15     2.41     73
+       -20 2024     0.15     0.95     50
+       -19 2470     0.15     1.43    110
+       -18 2709     0.15     8.49    154
+       -17 2751     0.15    14.61    150
+       -16 2236     0.16     3.58     83
+       -15 1950     0.17     5.60     79
+       -14 1347     0.20     7.03    159
+       -13  667     0.41    19.13    159
+       -12   81     1.36    19.03    190
+FINAL (2026-12-05): all Talapas runs stopped by the user. Extension: 10,030 of 10,040 tasks; missing tasks in ext_missing_final.txt (not rerun). Old-box retries and the 16,681 held new old-box tasks were cancelled.

@@ -1,0 +1,8 @@
+{
+ "npz": "results/illex/npe_full/ext_final/npe_ext_final.npz",
+ "n_rows": 58027,
+ "tols": "0.0025,0.005,0.01,0.02",
+ "n_cv": 200,
+ "scale": "MAD",
+ "weights": "region (prior/proposal)"
+}
